@@ -1,5 +1,5 @@
 // Hält die App offline startbar. Bei jeder Änderung an der App die Versionsnummer erhöhen.
-const V = 'hoerhelfer-v1';
+const V = 'hoerhelfer-v2';
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './icon-512.png'];
 
 self.addEventListener('install', e => {

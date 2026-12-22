@@ -29,6 +29,7 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 #cap .old{color:var(--mut)}
 #cap .part{color:var(--y)}
 #cap .clean{display:block;font-size:.5em;font-weight:400;color:var(--g)}
+#cap .unsure{text-decoration:underline dotted;text-decoration-thickness:2px;color:#ffb3b3}
 #cap .hint{font-size:20px;font-weight:400;color:var(--mut)}
 #cap .hint b{color:var(--ink)}
 
@@ -69,13 +70,14 @@ input,select{width:100%;padding:10px 12px;border-radius:10px;border:1px solid va
   <h3>Wächter</h3><div id="oW">Noch nichts gemeldet.</div>
   <h3>Nachfragen</h3><div id="oN">Noch leer.</div>
   <h3>Protokoll</h3><div id="oP">Noch leer.</div>
-  <div class="row"><button class="go" id="run">Jetzt auswerten</button><button id="copy">Protokoll kopieren</button><button id="clear">Neu beginnen</button><button id="closeA">Schliessen</button></div>
+  <div class="row"><button class="go" id="run">Jetzt auswerten</button><button id="toClaude">Mit Claude auswerten (gratis)</button><button id="copy">Protokoll kopieren</button><button id="clear">Neu beginnen</button><button id="closeA">Schliessen</button></div>
   <p class="small" id="aiStat"></p>
+  <p class="small">«Mit Claude auswerten» kopiert das Gespräch samt Anweisung. Danach in der Claude-App einfügen und senden, das geht auch mit einem Gratis-Konto.</p>
 </section>
 
 <section class="sheet" id="sheetS" aria-label="Einstellungen">
   <h2>Einstellungen</h2>
-  <label for="who">Dein Name (darauf achtet der Wächter)</label><input id="who" placeholder="z. B. Ruth" autocomplete="off">
+  <label for="who">Dein Name und Spitznamen, mit Komma getrennt</label><input id="who" placeholder="z. B. Ruth, Ruthli, Frau Muster" autocomplete="off">
   <label for="kw">Weitere Alarmwörter, mit Komma getrennt</label><input id="kw" placeholder="Frist, dringend, Termin" autocomplete="off">
   <label for="lang">Sprache der Erkennung</label>
   <select id="lang"><option value="de-CH">Deutsch (Schweiz)</option><option value="de-DE">Deutsch (Deutschland)</option><option value="fr-CH">Französisch (Schweiz)</option><option value="it-CH">Italienisch (Schweiz)</option><option value="en-US">Englisch</option></select>
@@ -104,7 +106,7 @@ function fill(){for(const k of['who','kw','lang','size','url','tok'])$(k).value=
 function render(){
   const c=$('cap');
   if(!lines.length&&!partial){c.innerHTML=SR?'<p class="hint"><b>Tippe auf Start</b> und leg das Gerät in die Nähe der sprechenden Person. Das Gesprochene erscheint hier gross.</p>':'<p class="hint"><b>Dieser Browser kann keine Sprache erkennen.</b> Auf dem iPhone Safari verwenden, am PC Chrome oder Edge.</p>';return}
-  c.innerHTML=lines.slice(-60).map((l,i,a)=>`<p class="${i<a.length-3?'old':''}">${esc(l.t)}${l.c?`<span class="clean">${esc(l.c)}</span>`:''}</p>`).join('')+(partial?`<p class="part">${esc(partial)}</p>`:'');
+  c.innerHTML=lines.slice(-60).map((l,i,a)=>`<p class="${i<a.length-3?'old':''}"><span class="${l.u?'unsure':''}">${esc(l.t)}</span>${l.c?`<span class="clean">${esc(l.c)}</span>`:''}</p>`).join('')+(partial?`<p class="part">${esc(partial)}</p>`:'');
   c.scrollTop=c.scrollHeight;
 }
 
@@ -115,17 +117,23 @@ function alarm(msg){
 }
 $('alert').onclick=()=>$('alert').classList.remove('on');
 
+function names(){return cfg.who.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean)}
+function lev(a,b){const d=Array.from({length:a.length+1},(_,i)=>[i]);for(let j=1;j<=b.length;j++)d[0][j]=j;for(let i=1;i<=a.length;i++)for(let j=1;j<=b.length;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[a.length][b.length]}
+function nameHit(low){
+  const ws=low.split(/[^a-zäöüàéèç]+/i).filter(Boolean);
+  return names().some(n=>{if(low.includes(n))return true;if(n.includes(' ')||n.length<4)return false;return ws.some(w=>Math.abs(w.length-n.length)<=1&&lev(w,n)<=1)});
+}
 function local(t){
-  const low=t.toLowerCase(),n=cfg.who.trim().toLowerCase();
-  if(n&&low.includes(n)){alarm('Du wirst angesprochen: «'+t+'»');return true}
+  const low=t.toLowerCase();
+  if(nameHit(low)){alarm('Du wirst angesprochen: «'+t+'»');return true}
   const w=cfg.kw.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean).find(k=>low.includes(k));
   if(w){alarm('Wichtig («'+w+'»): «'+t+'»');return true}
   return false;
 }
 
-function add(t){
+function add(t,conf){
   t=(t||'').trim();if(!t)return;
-  const l={t,c:''};lines.push(l);partial='';render();
+  const l={t,c:'',u:conf!==undefined&&conf>0&&conf<0.6};lines.push(l);partial='';render();
   const hit=local(t);
   if(cfg.url){clean(l);if(!hit)watch(t)}
   if(++since>=6)run();
@@ -141,7 +149,7 @@ async function ask(agent,payload){
 }
 async function watch(t){
   if(Date.now()-lastWatch<4000)return;lastWatch=Date.now();
-  const r=await ask('waechter',{name:cfg.who,context:lines.slice(-5,-1).map(l=>l.t),text:t});
+  const r=await ask('waechter',{name:names()[0]||'',context:lines.slice(-5,-1).map(l=>l.t),text:t});
   if(r&&r.alarm)alarm(r.grund||t);
 }
 async function clean(l){
@@ -152,7 +160,7 @@ async function run(){
   if(!cfg.url||busy||!lines.length){if(!cfg.url)$('aiStat').textContent='Für die Agenten zuerst in den Einstellungen den Claude-Dienst eintragen.';return}
   busy=true;since=0;$('aiStat').textContent='Agenten arbeiten …';
   const all=lines.map(l=>l.c||l.t);
-  const [p,n]=await Promise.all([ask('protokoll',{name:cfg.who,lines:all}),ask('nachfrage',{name:cfg.who,lines:all})]);
+  const [p,n]=await Promise.all([ask('protokoll',{name:names()[0]||'',lines:all}),ask('nachfrage',{name:names()[0]||'',lines:all})]);
   const li=a=>a&&a.length?'<ul>'+a.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'<p>–</p>';
   if(p){
     const tasks=(p.aufgaben||[]).map(a=>(a.wer||'?')+': '+(a.was||'')+(a.bis?' (bis '+a.bis+')':''));
@@ -169,7 +177,7 @@ async function keepAwake(on){
 }
 function startRec(){
   rec=new SR();rec.lang=cfg.lang;rec.continuous=true;rec.interimResults=true;
-  rec.onresult=e=>{let p='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)add(r[0].transcript);else p+=r[0].transcript}partial=p;render()};
+  rec.onresult=e=>{let p='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)add(r[0].transcript,r[0].confidence);else p+=r[0].transcript}partial=p;render()};
   rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;ui();stat('Mikrofon nicht erlaubt. In den Einstellungen des Geräts freigeben.')}else if(e.error!=='no-speech'&&e.error!=='aborted')stat('Fehler: '+e.error)};
   rec.onend=()=>{if(want)setTimeout(()=>{try{startRec()}catch(e){}},250);else{partial='';render()}};
   rec.start();
@@ -189,6 +197,13 @@ $('closeS').onclick=()=>$('sheetS').classList.remove('on');
 $('size').oninput=e=>{cfg.size=+e.target.value;apply()};
 $('save').onclick=()=>{for(const k of['who','kw','lang','url','tok'])cfg[k]=$(k).value.trim();cfg.size=+$('size').value;store();apply();$('sheetS').classList.remove('on');stat('Gespeichert');if(rec&&want)rec.stop()};
 $('run').onclick=run;
+$('toClaude').onclick=async()=>{
+  if(!lines.length){$('aiStat').textContent='Noch kein Gespräch vorhanden.';return}
+  const who=names()[0]||'ich';
+  const txt='Ich bin schwerhörig ('+who+') und habe dieses Gespräch nur als automatische Abschrift. Die Erkennung macht Fehler, Schweizerdeutsch wird oft falsch erkannt. Bitte:\n1. Korrigiere offensichtliche Erkennungsfehler und schreib das Gespräch kurz in sauberem Hochdeutsch.\n2. Liste Themen, Beschlüsse und Aufgaben (wer, was, bis wann).\n3. Sag mir, wo ich angesprochen oder gefragt wurde.\n4. Nenne höchstens drei unklare Stellen und einen freundlichen Satz zum Nachfragen.\nErfinde nichts, was nicht gesagt wurde.\n\nGespräch:\n'+lines.map(l=>(l.u?'[unsicher] ':'')+l.t).join('\n');
+  try{await navigator.clipboard.writeText(txt);$('aiStat').textContent='Kopiert. Jetzt die Claude-App öffnen, einfügen und senden.'}
+  catch(e){$('aiStat').textContent='Kopieren nicht möglich.'}
+};
 $('clear').onclick=()=>{lines.length=0;partial='';proto='';$('oP').textContent='Noch leer.';$('oN').textContent='Noch leer.';$('oW').textContent='Noch nichts gemeldet.';render()};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(proto||lines.map(l=>l.c||l.t).join('\n'));$('aiStat').textContent='Kopiert.'}catch(e){$('aiStat').textContent='Kopieren nicht möglich.'}};
 
