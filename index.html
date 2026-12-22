@@ -175,18 +175,36 @@ async function run(){
 async function keepAwake(on){
   try{if(on&&'wakeLock'in navigator)wake=await navigator.wakeLock.request('screen');else if(!on&&wake){await wake.release();wake=null}}catch(e){}
 }
-function startRec(){
-  rec=new SR();rec.lang=cfg.lang;rec.continuous=true;rec.interimResults=true;
-  rec.onresult=e=>{let p='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)add(r[0].transcript,r[0].confidence);else p+=r[0].transcript}partial=p;render()};
-  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;ui();stat('Mikrofon nicht erlaubt. In den Einstellungen des Geräts freigeben.')}else if(e.error!=='no-speech'&&e.error!=='aborted')stat('Fehler: '+e.error)};
-  rec.onend=()=>{if(want)setTimeout(()=>{try{startRec()}catch(e){}},250);else{partial='';render()}};
-  rec.start();
+let worked=false,paused=false;
+const MSG={'not-allowed':'Mikrofon blockiert. Safari: ≡ → Website-Einstellungen → Mikrofon erlauben.','service-not-allowed':'Spracherkennung blockiert. Einstellungen → Allgemein → Tastatur → Diktierfunktion einschalten, dann neu laden.','audio-capture':'Kein Mikrofon gefunden oder es wird von einer anderen App benutzt.','network':'Keine Internetverbindung für die Spracherkennung.','language-not-supported':'Diese Sprache wird hier nicht erkannt. In ⚙ eine andere wählen.'};
+function makeRec(){
+  const r=new SR();r.lang=cfg.lang;r.continuous=true;r.interimResults=true;
+  r.onstart=()=>{worked=true;paused=false;ui()};
+  r.onresult=e=>{let p='';for(let i=e.resultIndex;i<e.results.length;i++){const x=e.results[i];if(x.isFinal)add(x[0].transcript,x[0].confidence);else p+=x[0].transcript}partial=p;render()};
+  r.onerror=e=>{
+    if(e.error==='no-speech'||e.error==='aborted')return;
+    if((e.error==='not-allowed'||e.error==='service-not-allowed')&&worked&&want){paused=true;ui();return}
+    want=false;ui();stat((MSG[e.error]||'Fehler')+' ['+e.error+']');
+  };
+  r.onend=()=>{
+    if(partial){add(partial);partial=''}
+    if(!want){render();return}
+    try{r.start()}catch(err){paused=true;ui()}
+  };
+  return r;
 }
-function ui(){$('mic').textContent=want?'Stopp':'Start';$('mic').classList.toggle('on',want);$('mic').classList.toggle('go',!want);if(want)stat('Hört zu …');else stat('Bereit')}
+function startRec(){if(!rec||rec.lang!==cfg.lang)rec=makeRec();rec.start()}
+function ui(){
+  const m=$('mic');
+  if(want&&paused){m.textContent='Weiter';m.classList.remove('on');m.classList.add('go');stat('Pausiert. Tippe auf Weiter.');return}
+  m.textContent=want?'Stopp':'Start';m.classList.toggle('on',want);m.classList.toggle('go',!want);if(want)stat('Hört zu …')
+}
 $('mic').onclick=()=>{
   if(!SR){stat('Keine Spracherkennung in diesem Browser');return}
-  want=!want;ui();keepAwake(want);
-  if(want){try{startRec()}catch(e){want=false;ui();stat('Konnte nicht starten')}}else if(rec)rec.stop();
+  if(want&&paused){paused=false;try{startRec()}catch(e){}ui();return}
+  want=!want;ui();
+  if(want){try{startRec()}catch(e){want=false;ui();stat('Konnte nicht starten ['+(e&&e.name)+']')}keepAwake(true)}
+  else{keepAwake(false);if(rec)try{rec.stop()}catch(e){}stat('Bereit')}
 };
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&want)keepAwake(true)});
 
@@ -195,7 +213,7 @@ $('set').onclick=()=>{$('sheetA').classList.remove('on');fill();$('sheetS').clas
 $('closeA').onclick=()=>$('sheetA').classList.remove('on');
 $('closeS').onclick=()=>$('sheetS').classList.remove('on');
 $('size').oninput=e=>{cfg.size=+e.target.value;apply()};
-$('save').onclick=()=>{for(const k of['who','kw','lang','url','tok'])cfg[k]=$(k).value.trim();cfg.size=+$('size').value;store();apply();$('sheetS').classList.remove('on');stat('Gespeichert');if(rec&&want)rec.stop()};
+$('save').onclick=()=>{for(const k of['who','kw','lang','url','tok'])cfg[k]=$(k).value.trim();cfg.size=+$('size').value;store();apply();$('sheetS').classList.remove('on');stat('Gespeichert');rec=null};
 $('run').onclick=run;
 $('toClaude').onclick=async()=>{
   if(!lines.length){$('aiStat').textContent='Noch kein Gespräch vorhanden.';return}
