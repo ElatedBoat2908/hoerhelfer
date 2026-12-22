@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Hörhelfer</title>
+<meta name="theme-color" content="#0b1116">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Hörhelfer">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-192.png">
+<style>
+:root{--bg:#0b1116;--ink:#f6f8fa;--mut:#8a96a2;--y:#ffd84a;--g:#9fe3b8;--card:#162028;--line:#26313a;--fs:34px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif;display:flex;flex-direction:column;
+ padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow:hidden}
+button,input,select{font:inherit;font-size:16px}
+button{min-height:48px;padding:0 16px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-weight:600;cursor:pointer}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--y);outline-offset:2px}
+.go{background:var(--y);color:#101418;border-color:var(--y)}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+#cap{flex:1;overflow-y:auto;padding:16px 18px 8px;font-size:var(--fs);line-height:1.28;font-weight:600}
+#cap p{margin:0 0 .4em}
+#cap .old{color:var(--mut)}
+#cap .part{color:var(--y)}
+#cap .clean{display:block;font-size:.5em;font-weight:400;color:var(--g)}
+#cap .hint{font-size:20px;font-weight:400;color:var(--mut)}
+#cap .hint b{color:var(--ink)}
+
+#bar{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);align-items:center;flex-wrap:wrap}
+#bar .stat{flex:1 1 120px;color:var(--mut);font-size:14px}
+#mic{min-width:150px;font-size:18px}
+#mic.on{background:#e5484d;border-color:#e5484d;color:#fff}
+
+#alert{position:fixed;inset:0;background:var(--y);color:#101418;display:none;align-items:center;justify-content:center;text-align:center;padding:30px;font-size:clamp(26px,6vw,48px);font-weight:800;z-index:9}
+#alert.on{display:flex;animation:p 1s ease-in-out 3}
+@keyframes p{50%{filter:brightness(1.3)}}
+
+.sheet{position:fixed;inset:auto 0 0 0;max-height:85vh;overflow-y:auto;background:#121a21;border-top:1px solid var(--line);border-radius:18px 18px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));display:none;z-index:5}
+.sheet.on{display:block}
+.sheet h2{margin:0 0 10px;font-size:22px}
+.sheet h3{margin:16px 0 4px;font-size:17px;color:var(--y)}
+.sheet .row{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.sheet ul{margin:4px 0;padding-left:1.2em}
+label{display:block;font-weight:600;margin:12px 0 4px}
+input,select{width:100%;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+.small{font-size:13px;color:var(--mut)}
+</style>
+</head>
+<body>
+<div id="cap" aria-live="polite"></div>
+
+<div id="bar">
+  <button id="mic" class="go">Start</button>
+  <button id="agents">Agenten</button>
+  <button id="set" aria-label="Einstellungen">⚙</button>
+  <span class="stat" id="stat">Bereit</span>
+</div>
+
+<div id="alert" role="alert"></div>
+
+<section class="sheet" id="sheetA" aria-label="Agenten">
+  <h2>Was die Agenten sagen</h2>
+  <h3>Wächter</h3><div id="oW">Noch nichts gemeldet.</div>
+  <h3>Nachfragen</h3><div id="oN">Noch leer.</div>
+  <h3>Protokoll</h3><div id="oP">Noch leer.</div>
+  <div class="row"><button class="go" id="run">Jetzt auswerten</button><button id="copy">Protokoll kopieren</button><button id="clear">Neu beginnen</button><button id="closeA">Schliessen</button></div>
+  <p class="small" id="aiStat"></p>
+</section>
+
+<section class="sheet" id="sheetS" aria-label="Einstellungen">
+  <h2>Einstellungen</h2>
+  <label for="who">Dein Name (darauf achtet der Wächter)</label><input id="who" placeholder="z. B. Ruth" autocomplete="off">
+  <label for="kw">Weitere Alarmwörter, mit Komma getrennt</label><input id="kw" placeholder="Frist, dringend, Termin" autocomplete="off">
+  <label for="lang">Sprache der Erkennung</label>
+  <select id="lang"><option value="de-CH">Deutsch (Schweiz)</option><option value="de-DE">Deutsch (Deutschland)</option><option value="fr-CH">Französisch (Schweiz)</option><option value="it-CH">Italienisch (Schweiz)</option><option value="en-US">Englisch</option></select>
+  <label for="size">Schriftgrösse</label><input id="size" type="range" min="20" max="64" step="2">
+  <label for="url">Adresse des Claude-Dienstes</label><input id="url" placeholder="https://hoerhelfer.DEIN-NAME.workers.dev" autocomplete="off" inputmode="url">
+  <label for="tok">App-Passwort des Dienstes</label><input id="tok" type="password" autocomplete="off">
+  <p class="small">Ohne Claude-Dienst laufen Untertitel und Namensalarm trotzdem. Die Agenten brauchen ihn.</p>
+  <div class="row"><button class="go" id="save">Speichern</button><button id="demo">Demo abspielen</button><button id="closeS">Schliessen</button></div>
+  <p class="small">Die Sprache geht zur Erkennung an Apple, Google oder Microsoft, je nach Browser. Vor der Aufnahme von Sitzungen alle Beteiligten fragen.</p>
+</section>
+
+<script>
+{
+const $=i=>document.getElementById(i);
+const S=(()=>{try{return JSON.parse(localStorage.getItem('hh')||'{}')}catch(e){return{}}})();
+const cfg=Object.assign({who:'',kw:'',lang:'de-CH',size:34,url:'',tok:''},S);
+const lines=[];let partial='',want=false,rec=null,wake=null,lastWatch=0,since=0,busy=false,proto='';
+const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
+
+function store(){try{localStorage.setItem('hh',JSON.stringify(cfg))}catch(e){}}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function stat(t){$('stat').textContent=t}
+function apply(){document.documentElement.style.setProperty('--fs',cfg.size+'px')}
+function fill(){for(const k of['who','kw','lang','size','url','tok'])$(k).value=cfg[k]}
+
+function render(){
+  const c=$('cap');
+  if(!lines.length&&!partial){c.innerHTML=SR?'<p class="hint"><b>Tippe auf Start</b> und leg das Gerät in die Nähe der sprechenden Person. Das Gesprochene erscheint hier gross.</p>':'<p class="hint"><b>Dieser Browser kann keine Sprache erkennen.</b> Auf dem iPhone Safari verwenden, am PC Chrome oder Edge.</p>';return}
+  c.innerHTML=lines.slice(-60).map((l,i,a)=>`<p class="${i<a.length-3?'old':''}">${esc(l.t)}${l.c?`<span class="clean">${esc(l.c)}</span>`:''}</p>`).join('')+(partial?`<p class="part">${esc(partial)}</p>`:'');
+  c.scrollTop=c.scrollHeight;
+}
+
+function alarm(msg){
+  $('alert').textContent=msg;$('alert').classList.add('on');$('oW').textContent=msg;
+  try{navigator.vibrate&&navigator.vibrate([300,150,300,150,600])}catch(e){}
+  clearTimeout(alarm.t);alarm.t=setTimeout(()=>$('alert').classList.remove('on'),6000);
+}
+$('alert').onclick=()=>$('alert').classList.remove('on');
+
+function local(t){
+  const low=t.toLowerCase(),n=cfg.who.trim().toLowerCase();
+  if(n&&low.includes(n)){alarm('Du wirst angesprochen: «'+t+'»');return true}
+  const w=cfg.kw.split(',').map(x=>x.trim().toLowerCase()).filter(Boolean).find(k=>low.includes(k));
+  if(w){alarm('Wichtig («'+w+'»): «'+t+'»');return true}
+  return false;
+}
+
+function add(t){
+  t=(t||'').trim();if(!t)return;
+  const l={t,c:''};lines.push(l);partial='';render();
+  const hit=local(t);
+  if(cfg.url){clean(l);if(!hit)watch(t)}
+  if(++since>=6)run();
+}
+
+async function ask(agent,payload){
+  if(!cfg.url)return null;
+  try{
+    const r=await fetch(cfg.url.replace(/\/$/,'')+'/agent',{method:'POST',headers:{'content-type':'application/json','x-app-token':cfg.tok},body:JSON.stringify({agent,...payload})});
+    if(!r.ok){$('aiStat').textContent=r.status===401?'App-Passwort stimmt nicht.':'Claude-Dienst antwortet nicht ('+r.status+').';return null}
+    return await r.json();
+  }catch(e){$('aiStat').textContent='Keine Verbindung zum Claude-Dienst.';return null}
+}
+async function watch(t){
+  if(Date.now()-lastWatch<4000)return;lastWatch=Date.now();
+  const r=await ask('waechter',{name:cfg.who,context:lines.slice(-5,-1).map(l=>l.t),text:t});
+  if(r&&r.alarm)alarm(r.grund||t);
+}
+async function clean(l){
+  const r=await ask('klarschrift',{context:lines.slice(-4,-1).map(x=>x.t),text:l.t});
+  if(r&&r.text&&r.text.trim()!==l.t.trim()){l.c=r.text;render()}
+}
+async function run(){
+  if(!cfg.url||busy||!lines.length){if(!cfg.url)$('aiStat').textContent='Für die Agenten zuerst in den Einstellungen den Claude-Dienst eintragen.';return}
+  busy=true;since=0;$('aiStat').textContent='Agenten arbeiten …';
+  const all=lines.map(l=>l.c||l.t);
+  const [p,n]=await Promise.all([ask('protokoll',{name:cfg.who,lines:all}),ask('nachfrage',{name:cfg.who,lines:all})]);
+  const li=a=>a&&a.length?'<ul>'+a.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>':'<p>–</p>';
+  if(p){
+    const tasks=(p.aufgaben||[]).map(a=>(a.wer||'?')+': '+(a.was||'')+(a.bis?' (bis '+a.bis+')':''));
+    $('oP').innerHTML='<b>Themen</b>'+li(p.themen)+'<b>Beschlüsse</b>'+li(p.beschluesse)+'<b>Aufgaben</b>'+li(tasks);
+    proto=['Themen',...(p.themen||[]).map(x=>'- '+x),'','Beschlüsse',...(p.beschluesse||[]).map(x=>'- '+x),'','Aufgaben',...tasks.map(x=>'- '+x)].join('\n');
+  }
+  if(n){$('oN').innerHTML=li(n.unklar);if(n.frage){const q=document.createElement('p');q.style.fontWeight='700';q.textContent='So nachfragen: «'+n.frage+'»';$('oN').appendChild(q)}}
+  if(p||n)$('aiStat').textContent='Aktualisiert um '+new Date().toLocaleTimeString('de-CH',{hour:'2-digit',minute:'2-digit'});
+  busy=false;
+}
+
+async function keepAwake(on){
+  try{if(on&&'wakeLock'in navigator)wake=await navigator.wakeLock.request('screen');else if(!on&&wake){await wake.release();wake=null}}catch(e){}
+}
+function startRec(){
+  rec=new SR();rec.lang=cfg.lang;rec.continuous=true;rec.interimResults=true;
+  rec.onresult=e=>{let p='';for(let i=e.resultIndex;i<e.results.length;i++){const r=e.results[i];if(r.isFinal)add(r[0].transcript);else p+=r[0].transcript}partial=p;render()};
+  rec.onerror=e=>{if(e.error==='not-allowed'||e.error==='service-not-allowed'){want=false;ui();stat('Mikrofon nicht erlaubt. In den Einstellungen des Geräts freigeben.')}else if(e.error!=='no-speech'&&e.error!=='aborted')stat('Fehler: '+e.error)};
+  rec.onend=()=>{if(want)setTimeout(()=>{try{startRec()}catch(e){}},250);else{partial='';render()}};
+  rec.start();
+}
+function ui(){$('mic').textContent=want?'Stopp':'Start';$('mic').classList.toggle('on',want);$('mic').classList.toggle('go',!want);if(want)stat('Hört zu …');else stat('Bereit')}
+$('mic').onclick=()=>{
+  if(!SR){stat('Keine Spracherkennung in diesem Browser');return}
+  want=!want;ui();keepAwake(want);
+  if(want){try{startRec()}catch(e){want=false;ui();stat('Konnte nicht starten')}}else if(rec)rec.stop();
+};
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&want)keepAwake(true)});
+
+$('agents').onclick=()=>{$('sheetS').classList.remove('on');$('sheetA').classList.toggle('on')};
+$('set').onclick=()=>{$('sheetA').classList.remove('on');fill();$('sheetS').classList.toggle('on')};
+$('closeA').onclick=()=>$('sheetA').classList.remove('on');
+$('closeS').onclick=()=>$('sheetS').classList.remove('on');
+$('size').oninput=e=>{cfg.size=+e.target.value;apply()};
+$('save').onclick=()=>{for(const k of['who','kw','lang','url','tok'])cfg[k]=$(k).value.trim();cfg.size=+$('size').value;store();apply();$('sheetS').classList.remove('on');stat('Gespeichert');if(rec&&want)rec.stop()};
+$('run').onclick=run;
+$('clear').onclick=()=>{lines.length=0;partial='';proto='';$('oP').textContent='Noch leer.';$('oN').textContent='Noch leer.';$('oW').textContent='Noch nichts gemeldet.';render()};
+$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(proto||lines.map(l=>l.c||l.t).join('\n'));$('aiStat').textContent='Kopiert.'}catch(e){$('aiStat').textContent='Kopieren nicht möglich.'}};
+
+const DEMO=['Guten Morgen zusammen, fangen wir mit dem Budget an.','Das Budget fürs nächste Quartal ist um zehn Prozent gekürzt worden.','Dann müssen wir die Messe in Basel wohl streichen.','Nein, die Messe bleibt, aber mit kleinerem Stand.','NAME, kannst du bis Freitag die neuen Offerten einholen?','Und Kunde Meier will den Termin auf den zwölften verschieben.','Gut, beschlossen: Messe ja, kleinerer Stand.'];
+let demoT=null;
+$('demo').onclick=()=>{
+  $('sheetS').classList.remove('on');if(demoT){clearInterval(demoT);demoT=null;return}
+  const n=$('who').value.trim()||cfg.who||'Ruth';let i=0;stat('Demo (Beispielgespräch)');
+  const next=()=>{if(i>=DEMO.length){clearInterval(demoT);demoT=null;stat('Demo fertig');run();return}add(DEMO[i++].replace('NAME',n))};
+  next();demoT=setInterval(next,3500);
+};
+
+apply();render();
+if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+}
+</script>
+</body>
+</html>
