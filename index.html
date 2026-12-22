@@ -38,6 +38,8 @@ button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid 
 #mic{min-width:150px;font-size:18px}
 #mic.on{background:#e5484d;border-color:#e5484d;color:#fff}
 
+#dictBox{display:none;padding:8px 12px 0}#dictBox.on{display:block}#dictBox p{margin:0 0 6px;font-size:14px;color:var(--y)}
+#dict{width:100%;min-height:64px;max-height:22vh;padding:10px 12px;border-radius:12px;border:2px solid var(--y);background:#0f171d;color:var(--ink);font-size:16px}
 #alert{position:fixed;inset:0;background:var(--y);color:#101418;display:none;align-items:center;justify-content:center;text-align:center;padding:30px;font-size:clamp(26px,6vw,48px);font-weight:800;z-index:9}
 #alert.on{display:flex;animation:p 1s ease-in-out 3}
 @keyframes p{50%{filter:brightness(1.3)}}
@@ -56,8 +58,10 @@ input,select{width:100%;padding:10px 12px;border-radius:10px;border:1px solid va
 <body>
 <div id="cap" aria-live="polite"></div>
 
+<div id="dictBox"><p>Tippe ins Feld und dann unten auf der Tastatur aufs Mikrofon 🎤. Hört das Diktat auf, einfach wieder aufs Mikrofon tippen.</p><textarea id="dict" placeholder="Hier diktieren …" autocomplete="off" autocorrect="off" spellcheck="false"></textarea></div>
 <div id="bar">
   <button id="mic" class="go">Start</button>
+  <button id="dictBtn">Diktat</button>
   <button id="agents">Agenten</button>
   <button id="set" aria-label="Einstellungen">⚙</button>
   <span class="stat" id="stat">Bereit</span>
@@ -184,7 +188,7 @@ function makeRec(){
   r.onerror=e=>{
     if(e.error==='no-speech'||e.error==='aborted')return;
     if((e.error==='not-allowed'||e.error==='service-not-allowed')&&worked&&want){paused=true;ui();return}
-    want=false;ui();stat((MSG[e.error]||'Fehler')+' ['+e.error+']');
+    want=false;ui();if(e.error==='not-allowed'||e.error==='service-not-allowed'){dictMode(true);stat('Safari blockiert die Erkennung. Nutze den Diktat-Modus. ['+e.error+']')}else stat((MSG[e.error]||'Fehler')+' ['+e.error+']');
   };
   r.onend=()=>{
     if(partial){add(partial);partial=''}
@@ -208,6 +212,19 @@ $('mic').onclick=()=>{
 };
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'&&want)keepAwake(true)});
 
+let dDone=0,dT=null;
+function dictMode(on){$('dictBox').classList.toggle('on',on);$('dictBtn').classList.toggle('go',on);if(on){keepAwake(true);setTimeout(()=>{try{$('dict').focus()}catch(e){}},50)}else{flushDict();keepAwake(want)}}
+function flushDict(){const v=$('dict').value;if(v.length<dDone)dDone=0;const t=v.slice(dDone).trim();if(t){add(t);dDone=v.length}partial='';render()}
+$('dict').addEventListener('input',()=>{
+  const v=$('dict').value;if(v.length<dDone)dDone=0;
+  let rest=v.slice(dDone);
+  const m=rest.match(/^[\s\S]*[.!?](\s|$)/);
+  if(m){m[0].split(/(?<=[.!?])\s+/).forEach(x=>add(x));dDone+=m[0].length;rest=v.slice(dDone)}
+  partial=rest.trim();render();
+  clearTimeout(dT);dT=setTimeout(flushDict,1800);
+  if(v.length>4000){$('dict').value='';dDone=0}
+});
+$('dictBtn').onclick=()=>{if(want){want=false;ui();if(rec)try{rec.stop()}catch(e){}}dictMode(!$('dictBox').classList.contains('on'))};
 $('agents').onclick=()=>{$('sheetS').classList.remove('on');$('sheetA').classList.toggle('on')};
 $('set').onclick=()=>{$('sheetA').classList.remove('on');fill();$('sheetS').classList.toggle('on')};
 $('closeA').onclick=()=>$('sheetA').classList.remove('on');
@@ -222,7 +239,7 @@ $('toClaude').onclick=async()=>{
   try{await navigator.clipboard.writeText(txt);$('aiStat').textContent='Kopiert. Jetzt die Claude-App öffnen, einfügen und senden.'}
   catch(e){$('aiStat').textContent='Kopieren nicht möglich.'}
 };
-$('clear').onclick=()=>{lines.length=0;partial='';proto='';$('oP').textContent='Noch leer.';$('oN').textContent='Noch leer.';$('oW').textContent='Noch nichts gemeldet.';render()};
+$('clear').onclick=()=>{$('dict').value='';dDone=0;lines.length=0;partial='';proto='';$('oP').textContent='Noch leer.';$('oN').textContent='Noch leer.';$('oW').textContent='Noch nichts gemeldet.';render()};
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText(proto||lines.map(l=>l.c||l.t).join('\n'));$('aiStat').textContent='Kopiert.'}catch(e){$('aiStat').textContent='Kopieren nicht möglich.'}};
 
 const DEMO=['Guten Morgen zusammen, fangen wir mit dem Budget an.','Das Budget fürs nächste Quartal ist um zehn Prozent gekürzt worden.','Dann müssen wir die Messe in Basel wohl streichen.','Nein, die Messe bleibt, aber mit kleinerem Stand.','NAME, kannst du bis Freitag die neuen Offerten einholen?','Und Kunde Meier will den Termin auf den zwölften verschieben.','Gut, beschlossen: Messe ja, kleinerer Stand.'];
@@ -235,6 +252,7 @@ $('demo').onclick=()=>{
 };
 
 apply();render();
+if(!SR){$('mic').style.display='none';dictMode(true)}
 if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
 }
 </script>
